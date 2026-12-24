@@ -1,0 +1,32 @@
+{
+  "version": "1.0.0",
+  "release_date": "2026-12-24",
+  "windows_compatibility": "Windows 10 / Windows 11 (64-bit)",
+  "signed": false,
+  "signing_notice": "Unsigned community build. Windows SmartScreen may show 'Windows protected your PC' \u2014 verify SHA-256 checksum below, then click 'More info' -> 'Run anyway'.",
+  "release_notes": [
+    "Full frosted Glassmorphism UI across both Teacher Studio and Student Studio.",
+    "Remote-device Home dashboard with real saved devices, groups, filters, and Add Remote Device card.",
+    "Unified Profile IDs (TCH-XXXX-XXXX / STU-XXXX-XXXX) shown in sidebar & Settings and emailed automatically on registration.",
+    "Split-pane clean Chat with contacts sidebar, Profile ID lookup, file attachments, images, code snippets, and emoji picker (voice & notepad removed).",
+    "Consent-gated student folder browsing via unique Student Code, plus live screen sharing, annotations, whiteboard, 8-language code editor, and SHA-256 file transfer."
+  ],
+  "downloads": {
+    "teacher": {
+      "filename": "TeacherStudio.exe",
+      "url": "https://github.com/manjunadha12/sharing/releases/download/v1.0.0/TeacherStudio.exe",
+      "local_path": "dist/TeacherStudio.exe",
+      "size_bytes": 76687803,
+      "size_mb": 73.14,
+      "sha256": "1aada9b8ddcf7bf70b7921863cea9ae51137ba7617a7b6a781b757e01d7d8c0d"
+    },
+    "student": {
+      "filename": "StudentStudio.exe",
+      "url": "https://github.com/manjunadha12/sharing/releases/download/v1.0.0/StudentStudio.exe",
+      "local_path": "dist/StudentStudio.exe",
+      "size_bytes": 76690659,
+      "size_mb": 73.14,
+      "sha256": "081fe87444153ec3e343bdbac16e511bea5c4444552395ce3086724dbfa513fd"
+    }
+  }
+}

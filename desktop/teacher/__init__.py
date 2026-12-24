@@ -1,0 +1,1 @@
+"""TeacherStudio desktop application package."""

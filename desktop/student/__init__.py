@@ -1,0 +1,1 @@
+"""StudentStudio desktop application package."""

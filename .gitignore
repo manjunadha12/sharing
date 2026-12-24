@@ -1,0 +1,29 @@
+# Secrets & local env
+.env
+*.env
+!.env.example
+
+# Databases & uploads
+*.db
+*.db-shm
+*.db-wal
+backend/uploads/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# PyInstaller build artifacts (publish EXEs via GitHub Releases, NOT git!)
+build/
+dist/
+*.spec
+
+# Node / Website
+website/node_modules/
+website/dist/
+
+# Logs
+*.log
