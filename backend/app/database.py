@@ -9,9 +9,14 @@ from app.config import settings
 
 
 def _normalize_db_url(url: str) -> str:
-    # Render/Railway sometimes supply postgres:// which SQLAlchemy 2.x rejects
+    # Render/Railway supply postgres:// or postgresql://.
+    # Force psycopg2 driver because requirements.txt installs psycopg2-binary (not psycopg v3),
+    # and SQLAlchemy 2.1+ defaults bare postgresql:// to the psycopg dialect.
+    url = url.strip()
     if url.startswith("postgres://"):
-        return "postgresql://" + url[len("postgres://") :]
+        return "postgresql+psycopg2://" + url[len("postgres://") :]
+    if url.startswith("postgresql://"):
+        return "postgresql+psycopg2://" + url[len("postgresql://") :]
     return url
 
 

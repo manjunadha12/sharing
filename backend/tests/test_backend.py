@@ -535,3 +535,21 @@ def test_profile_id_assigned_and_emailed_on_register(client: TestClient, monkeyp
     assert client.get(f"/api/student-lookup/{s_pid}", headers=th).json()["display_name"] == "Ananya"
     # /api/auth/me also includes profile_id
     assert client.get("/api/auth/me", headers=th).json()["profile_id"] == t_pid
+
+
+def test_normalize_db_url_forces_psycopg2():
+    from app.database import _normalize_db_url
+
+    assert (
+        _normalize_db_url("postgres://user:pass@host:5432/db")
+        == "postgresql+psycopg2://user:pass@host:5432/db"
+    )
+    assert (
+        _normalize_db_url("  postgresql://user:pass@host:5432/db  ")
+        == "postgresql+psycopg2://user:pass@host:5432/db"
+    )
+    assert (
+        _normalize_db_url("postgresql+psycopg2://user:pass@host:5432/db")
+        == "postgresql+psycopg2://user:pass@host:5432/db"
+    )
+    assert _normalize_db_url("sqlite:///studio.db") == "sqlite:///studio.db"
