@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
@@ -18,12 +19,25 @@ logging.basicConfig(
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
 )
 logger = logging.getLogger("studio.api")
+_db_ready = False
+_db_error = ""
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    global _db_ready, _db_error
     logger.info("Starting %s v%s (env=%s)", settings.app_name, settings.app_version, settings.app_env)
-    init_db()
+    for attempt in range(1, 6):
+        try:
+            init_db()
+            _db_ready = True
+            _db_error = ""
+            logger.info("Database initialized successfully on attempt %d.", attempt)
+            break
+        except Exception as exc:
+            _db_error = f"{type(exc).__name__}: {exc}"
+            logger.exception("Database init failed (attempt %d/5): %s", attempt, _db_error)
+            time.sleep(2)
     yield
     logger.info("Shutting down %s", settings.app_name)
 
@@ -89,5 +103,7 @@ def health():
         "status": "ok",
         "version": settings.app_version,
         "env": settings.app_env,
+        "db_ready": _db_ready,
+        "db_error": "" if _db_ready else _db_error[:200],
         "turn_configured": bool(settings.turn_url_list),
     }
