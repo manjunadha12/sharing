@@ -1,4 +1,4 @@
-"""Multi-monitor live screen capture with adaptive resolution and JPEG compression."""
+"""Multi-monitor live screen capture with persistent MSS handle and adaptive JPEG compression."""
 
 from __future__ import annotations
 
@@ -13,11 +13,35 @@ from PIL import Image
 
 logger = logging.getLogger("studio.screen")
 
+_tls = threading.local()
+
+
+def _get_mss():
+    """Reuse a thread-local MSS instance (5-10x faster than recreating GDI handles per frame)."""
+    import mss
+
+    sct = getattr(_tls, "sct", None)
+    if sct is None:
+        sct = mss.MSS()
+        _tls.sct = sct
+    return sct
+
+
+def _reset_mss() -> None:
+    sct = getattr(_tls, "sct", None)
+    if sct is not None:
+        try:
+            sct.close()
+        except Exception:
+            pass
+        _tls.sct = None
+
 
 def list_monitors() -> list[dict]:
     """Return available physical monitors (1-indexed for mss)."""
     try:
         import mss
+
         with mss.MSS() as sct:
             result = []
             for idx, mon in enumerate(sct.monitors[1:], start=1):
@@ -37,32 +61,33 @@ def list_monitors() -> list[dict]:
         return [{"index": 1, "name": "Primary Display", "width": 1280, "height": 720, "left": 0, "top": 0}]
 
 
-def capture_monitor_jpeg(monitor_index: int = 1, max_width: int = 1280, quality: int = 62) -> tuple[bytes, int, int]:
+def capture_monitor_jpeg(monitor_index: int = 1, max_width: int = 1280, quality: int = 55) -> tuple[bytes, int, int]:
     """Capture a monitor and return (jpeg_bytes, original_width, original_height)."""
     try:
-        import mss
-        with mss.MSS() as sct:
-            idx = max(1, min(monitor_index, len(sct.monitors) - 1))
-            mon = sct.monitors[idx]
-            shot = sct.grab(mon)
-            img = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
-            orig_w, orig_h = img.size
-            if orig_w > max_width:
-                ratio = max_width / float(orig_w)
-                img = img.resize((max_width, int(orig_h * ratio)), Image.Resampling.BILINEAR)
-            buf = io.BytesIO()
-            img.save(buf, format="JPEG", quality=max(25, min(95, quality)), optimize=False)
-            return buf.getvalue(), orig_w, orig_h
+        sct = _get_mss()
+        idx = max(1, min(monitor_index, len(sct.monitors) - 1))
+        mon = sct.monitors[idx]
+        shot = sct.grab(mon)
+        img = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
+        orig_w, orig_h = img.size
+        if orig_w > max_width:
+            ratio = max_width / float(orig_w)
+            img = img.resize((max_width, max(1, int(orig_h * ratio))), Image.Resampling.BILINEAR)
+        buf = io.BytesIO()
+        img.save(buf, format="JPEG", quality=max(25, min(92, quality)), optimize=False, subsampling=2)
+        return buf.getvalue(), orig_w, orig_h
     except Exception as exc:
-        logger.debug("mss capture failed (%s); falling back to PIL ImageGrab", exc)
+        logger.debug("mss capture failed (%s); resetting handle and falling back to ImageGrab", exc)
+        _reset_mss()
         from PIL import ImageGrab
+
         img = ImageGrab.grab().convert("RGB")
         orig_w, orig_h = img.size
         if orig_w > max_width:
             ratio = max_width / float(orig_w)
-            img = img.resize((max_width, int(orig_h * ratio)), Image.Resampling.BILINEAR)
+            img = img.resize((max_width, max(1, int(orig_h * ratio))), Image.Resampling.BILINEAR)
         buf = io.BytesIO()
-        img.save(buf, format="JPEG", quality=max(25, min(95, quality)))
+        img.save(buf, format="JPEG", quality=max(25, min(92, quality)), optimize=False, subsampling=2)
         return buf.getvalue(), orig_w, orig_h
 
 
@@ -74,9 +99,9 @@ class ScreenStreamer:
         self._running = False
         self._thread: Optional[threading.Thread] = None
         self.monitor_index = 1
-        self.fps = 8
+        self.fps = 10
         self.max_width = 1280
-        self.quality = 62
+        self.quality = 55
 
     @property
     def is_running(self) -> bool:
@@ -95,7 +120,13 @@ class ScreenStreamer:
             self._thread.join(timeout=2.0)
         self._thread = None
 
-    def configure(self, monitor_index: Optional[int] = None, fps: Optional[int] = None, max_width: Optional[int] = None, quality: Optional[int] = None) -> None:
+    def configure(
+        self,
+        monitor_index: Optional[int] = None,
+        fps: Optional[int] = None,
+        max_width: Optional[int] = None,
+        quality: Optional[int] = None,
+    ) -> None:
         if monitor_index is not None:
             self.monitor_index = max(1, int(monitor_index))
         if fps is not None:
@@ -107,30 +138,33 @@ class ScreenStreamer:
 
     def _loop(self) -> None:
         seq = 0
-        while self._running:
-            t0 = time.monotonic()
-            try:
-                jpg, orig_w, orig_h = capture_monitor_jpeg(
-                    monitor_index=self.monitor_index,
-                    max_width=self.max_width,
-                    quality=self.quality,
-                )
-                seq += 1
-                self._on_frame(
-                    {
-                        "type": "screen_frame",
-                        "seq": seq,
-                        "monitor": self.monitor_index,
-                        "orig_w": orig_w,
-                        "orig_h": orig_h,
-                        "data": base64.b64encode(jpg).decode("ascii"),
-                        "ts": time.time(),
-                    }
-                )
-            except Exception as exc:
-                logger.warning("Screen capture error: %s", exc)
-                time.sleep(0.5)
-            elapsed = time.monotonic() - t0
-            interval = 1.0 / max(1, self.fps)
-            if elapsed < interval:
-                time.sleep(interval - elapsed)
+        try:
+            while self._running:
+                t0 = time.monotonic()
+                try:
+                    jpg, orig_w, orig_h = capture_monitor_jpeg(
+                        monitor_index=self.monitor_index,
+                        max_width=self.max_width,
+                        quality=self.quality,
+                    )
+                    seq += 1
+                    self._on_frame(
+                        {
+                            "type": "screen_frame",
+                            "seq": seq,
+                            "monitor": self.monitor_index,
+                            "orig_w": orig_w,
+                            "orig_h": orig_h,
+                            "data": base64.b64encode(jpg).decode("ascii"),
+                            "ts": time.time(),
+                        }
+                    )
+                except Exception as exc:
+                    logger.warning("Screen capture error: %s", exc)
+                    time.sleep(0.4)
+                elapsed = time.monotonic() - t0
+                interval = 1.0 / max(1, self.fps)
+                if elapsed < interval:
+                    time.sleep(interval - elapsed)
+        finally:
+            _reset_mss()

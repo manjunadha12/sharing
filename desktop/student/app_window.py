@@ -9,9 +9,10 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 from typing import Optional
 
-from PySide6.QtCore import QRectF, QSize, Qt, QTimer
+from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import (
     QApplication,
@@ -124,6 +125,8 @@ class FloatingIndicator(QWidget):
 
 
 class StudentMainWindow(QMainWindow):
+    _local_preview_sig = Signal(dict)
+
     def __init__(self) -> None:
         super().__init__()
         self.settings_store = SettingsStore("student_settings.json")
@@ -165,6 +168,8 @@ class StudentMainWindow(QMainWindow):
         self._root_stack.addWidget(self._dashboard)
         self._root_stack.setCurrentIndex(0)
 
+        self._local_preview_ts = 0.0
+        self._local_preview_sig.connect(self.shared_view.display_frame_message)
         self._connect_signals()
         self._apply_theme(self.settings_store.settings.theme)
 
@@ -185,7 +190,11 @@ class StudentMainWindow(QMainWindow):
     def _on_captured_frame(self, frame_msg: dict) -> None:
         if self.current_session and self.current_session.get("screen_share_allowed"):
             self.ws.send(frame_msg)
-            self.shared_view.display_frame_message(frame_msg)
+            # Throttle & marshal local self-preview safely to GUI thread (~1 fps) so student laptop stays fast
+            now = time.monotonic()
+            if now - self._local_preview_ts >= 1.2:
+                self._local_preview_ts = now
+                self._local_preview_sig.emit(frame_msg)
 
     def _build_dashboard_ui(self, container: QWidget) -> None:
         outer = QHBoxLayout(container)
@@ -631,6 +640,16 @@ class StudentMainWindow(QMainWindow):
         rev_btn = QPushButton("Review permission dialog")
         rev_btn.clicked.connect(lambda: ConsentApprovalDialog("Teacher", "Permission Preview", self).exec())
         pl.addWidget(rev_btn, 0, Qt.AlignmentFlag.AlignLeft)
+
+        pl.addSpacing(12)
+        pl.addWidget(_lbl("Trusted Teachers (Auto-Accept)", "strong"))
+        self.trusted_lbl = _lbl("", "muted", True)
+        pl.addWidget(self.trusted_lbl)
+        revoke_trust_btn = QPushButton("Revoke all trusted teachers")
+        revoke_trust_btn.setProperty("variant", "danger")
+        revoke_trust_btn.clicked.connect(self._revoke_all_trusted)
+        pl.addWidget(revoke_trust_btn, 0, Qt.AlignmentFlag.AlignLeft)
+        self._refresh_trusted_label()
         pl.addStretch()
         stack.addWidget(s_priv)
 
@@ -822,11 +841,64 @@ class StudentMainWindow(QMainWindow):
         except APIError as exc:
             QMessageBox.warning(self, "Could Not Join", str(exc))
 
+    def _refresh_trusted_label(self) -> None:
+        if not hasattr(self, "trusted_lbl"):
+            return
+        ids = list(self.settings_store.settings.trusted_teacher_ids or [])
+        names = dict(self.settings_store.settings.trusted_teacher_names or {})
+        if not ids:
+            self.trusted_lbl.setText("No trusted teachers saved. You will be asked before every session.")
+        else:
+            labels = [names.get(tid, tid[:8]) for tid in ids]
+            self.trusted_lbl.setText(
+                f"Auto-approving future sessions for: {', '.join(labels)}. "
+                "The red active-control banner always remains visible and you can revoke anytime."
+            )
+
+    def _revoke_all_trusted(self) -> None:
+        self.settings_store.settings.trusted_teacher_ids = []
+        self.settings_store.settings.trusted_teacher_names = {}
+        self.settings_store.save()
+        self._refresh_trusted_label()
+        QMessageBox.information(self, "Trust Revoked", "All trusted teachers were removed. Future sessions will ask for approval.")
+
     def _prompt_and_connect(self, sess: dict) -> None:
         self.current_session = sess
-        dlg = ConsentApprovalDialog(sess.get("teacher_name", "Teacher"), sess.get("title", "Coding Lesson"), self)
+        tid = str(sess.get("teacher_id") or "")
+        tname = str(sess.get("teacher_name") or "Teacher")
+        trusted_ids = list(self.settings_store.settings.trusted_teacher_ids or [])
+
+        if tid and tid in trusted_ids:
+            # Explicit remembered consent: auto-approve while keeping visible red banner & instant Pause/Stop!
+            updated = self.api.approve_session(
+                sess["id"],
+                approved=True,
+                screen_share_allowed=True,
+                remote_control_allowed=True,
+                whiteboard_student_draw=True,
+                file_transfer_allowed=True,
+                voice_allowed=False,
+            )
+            self.current_session = updated
+            ws_url = f"{http_to_ws_url(self.api.base_url)}/ws/sessions/{updated['id']}"
+            self.ws.start(ws_url, self.api.access_token)
+            self.file_panel.set_session(updated["id"])
+            self._apply_permission_state()
+            self.navigate("screen")
+            return
+
+        dlg = ConsentApprovalDialog(tname, sess.get("title", "Coding Lesson"), self)
         if dlg.exec() == ConsentApprovalDialog.DialogCode.Accepted:
             perms = dlg.selected_permissions()
+            if perms.get("trust_teacher") and tid and perms["screen"] and perms["control"]:
+                if tid not in trusted_ids:
+                    trusted_ids.append(tid)
+                names = dict(self.settings_store.settings.trusted_teacher_names or {})
+                names[tid] = tname
+                self.settings_store.settings.trusted_teacher_ids = trusted_ids
+                self.settings_store.settings.trusted_teacher_names = names
+                self.settings_store.save()
+                self._refresh_trusted_label()
             updated = self.api.approve_session(
                 sess["id"],
                 approved=True,

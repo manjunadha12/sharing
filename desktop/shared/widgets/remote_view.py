@@ -1,13 +1,13 @@
-"""Interactive Remote Screen Viewer with embedded transparent Digital Pen Annotation Overlay."""
+"""Interactive Remote Screen Viewer with edge-to-edge Fullscreen & Digital Pen Overlay."""
 
 from __future__ import annotations
 
 import base64
-from pathlib import Path
+import time
 from typing import Optional
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QImage, QPainter, QPixmap
+from PySide6.QtGui import QColor, QImage, QKeySequence, QPainter, QPixmap, QShortcut
 from PySide6.QtWidgets import (
     QComboBox,
     QFileDialog,
@@ -57,7 +57,7 @@ _QT_KEY_NAMES = {
 
 
 class ScreenCanvas(QWidget):
-    """Renders incoming student screen frames with aspect ratio fit and forwards authorized input."""
+    """Renders incoming student screen frames smoothly without recursive paint/resize loops."""
 
     input_event = Signal(dict)
 
@@ -66,19 +66,33 @@ class ScreenCanvas(QWidget):
         self.interactive = interactive
         self.control_enabled = False
         self.paused = False
+        self.fill_mode = False  # False = aspect fit, True = edge-to-edge fill
         self.monitor_index = 1
         self._pixmap: Optional[QPixmap] = None
+        self._last_pm_size: tuple[int, int] = (0, 0)
         self._draw_rect = QRectF()
+        self._last_move_sent = 0.0
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setMouseTracking(True)
         self.setMinimumSize(360, 240)
+        self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent, True)
 
         self.overlay = AnnotationOverlayWidget(self)
 
+    def set_fill_mode(self, fill: bool) -> None:
+        self.fill_mode = bool(fill)
+        self._recalc_rect()
+        self.update()
+
     def set_frame(self, pixmap: QPixmap) -> None:
-        if self.paused:
+        if self.paused or pixmap.isNull():
             return
         self._pixmap = pixmap
+        new_sz = (pixmap.width(), pixmap.height())
+        # Only recalculate overlay geometry when frame resolution actually changes
+        if new_sz != self._last_pm_size:
+            self._last_pm_size = new_sz
+            self._recalc_rect()
         self.update()
 
     def current_pixmap(self) -> Optional[QPixmap]:
@@ -89,21 +103,22 @@ class ScreenCanvas(QWidget):
         self._recalc_rect()
 
     def _recalc_rect(self) -> None:
-        if self._pixmap and not self._pixmap.isNull():
+        ww, wh = self.width(), self.height()
+        if self._pixmap and not self._pixmap.isNull() and not self.fill_mode:
             pw, ph = self._pixmap.width(), self._pixmap.height()
-            ww, wh = self.width(), self.height()
             scale = min(ww / max(1, pw), wh / max(1, ph))
             dw, dh = pw * scale, ph * scale
             self._draw_rect = QRectF((ww - dw) / 2, (wh - dh) / 2, dw, dh)
         else:
-            self._draw_rect = QRectF(0, 0, self.width(), self.height())
-        self.overlay.setGeometry(self._draw_rect.toRect())
+            self._draw_rect = QRectF(0, 0, ww, wh)
+        target = self._draw_rect.toRect()
+        if self.overlay.geometry() != target:
+            self.overlay.setGeometry(target)
 
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
-        painter.fillRect(self.rect(), QColor("#20222C"))
+        painter.fillRect(self.rect(), QColor("#111318"))
         if self._pixmap and not self._pixmap.isNull():
-            self._recalc_rect()
             painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
             painter.drawPixmap(self._draw_rect, self._pixmap, QRectF(self._pixmap.rect()))
         else:
@@ -130,8 +145,13 @@ class ScreenCanvas(QWidget):
     def mouseMoveEvent(self, event) -> None:
         if not self._can_send_input():
             return
+        # Throttle mouse move packets to ~25 Hz so the WebSocket stays snappy and UI never lags
+        now = time.monotonic()
+        if now - self._last_move_sent < 0.04:
+            return
         pt = self._to_norm(event.position())
         if pt:
+            self._last_move_sent = now
             self.input_event.emit({"type": "input_event", "action": "move", "x": pt[0], "y": pt[1], "monitor": self.monitor_index})
 
     def mousePressEvent(self, event) -> None:
@@ -189,6 +209,70 @@ class ScreenCanvas(QWidget):
         event.accept()
 
 
+class _FullscreenHost(QWidget):
+    """Dedicated edge-to-edge frameless fullscreen window with slim floating controls."""
+
+    exit_requested = Signal()
+
+    def __init__(self, interactive: bool = True) -> None:
+        super().__init__(None, Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint)
+        self.setWindowTitle("Remote Screen — Fullscreen")
+        self.setStyleSheet("background:#111318;")
+
+        self.root = QVBoxLayout(self)
+        self.root.setContentsMargins(0, 0, 0, 0)
+        self.root.setSpacing(0)
+
+        self.bar = QFrame(self)
+        self.bar.setStyleSheet(
+            "QFrame { background:rgba(17,19,24,0.88); border-bottom:1px solid rgba(255,255,255,0.12); }"
+            "QPushButton { background:rgba(255,255,255,0.10); color:#F8FAFC; border:1px solid rgba(255,255,255,0.18);"
+            " border-radius:7px; padding:5px 12px; font-weight:600; font-size:12px; }"
+            "QPushButton:hover { background:rgba(255,255,255,0.20); }"
+            "QPushButton:checked { background:#5545E8; border-color:#5545E8; }"
+        )
+        bl = QHBoxLayout(self.bar)
+        bl.setContentsMargins(12, 6, 12, 6)
+        bl.setSpacing(8)
+
+        lbl = QLabel("Live Fullscreen")
+        lbl.setStyleSheet("color:#4ADE80; font-weight:700; font-size:12px; background:transparent; border:none;")
+        bl.addWidget(lbl)
+        bl.addStretch()
+
+        self.fill_btn = QPushButton("Fill Screen")
+        self.fill_btn.setCheckable(True)
+        bl.addWidget(self.fill_btn)
+
+        self.ann_btn = QPushButton("Annotate")
+        self.ann_btn.setCheckable(True)
+        bl.addWidget(self.ann_btn)
+
+        self.pause_btn = QPushButton("Pause")
+        self.pause_btn.setCheckable(True)
+        bl.addWidget(self.pause_btn)
+
+        if interactive:
+            self.vscode_btn = QPushButton("Open VS Code")
+            bl.addWidget(self.vscode_btn)
+        else:
+            self.vscode_btn = None
+
+        self.shot_btn = QPushButton("Screenshot")
+        bl.addWidget(self.shot_btn)
+
+        exit_btn = QPushButton("Exit Fullscreen (Esc)")
+        exit_btn.setStyleSheet("background:#EF4444; border-color:#EF4444; color:#FFFFFF;")
+        exit_btn.clicked.connect(self.exit_requested.emit)
+        bl.addWidget(exit_btn)
+
+        self.root.addWidget(self.bar)
+        self.esc_sc = QShortcut(QKeySequence("Escape"), self)
+        self.esc_sc.activated.connect(self.exit_requested.emit)
+        self.f11_sc = QShortcut(QKeySequence("F11"), self)
+        self.f11_sc.activated.connect(self.exit_requested.emit)
+
+
 class RemoteScreenPanel(QWidget):
     input_event = Signal(dict)
     annotation_op = Signal(dict)
@@ -197,18 +281,20 @@ class RemoteScreenPanel(QWidget):
     annotation_mode_changed = Signal(bool)
     screen_config_requested = Signal(dict)
     screenshot_captured = Signal(str, bytes)  # filename, jpeg_bytes
+    frame_received = Signal(bytes)  # raw jpeg bytes for Home preview thumbnails
 
     def __init__(self, interactive: bool = True, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
-        self._is_fullscreen = False
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(10)
+        self._interactive = interactive
+        self._fs_host: Optional[_FullscreenHost] = None
+        self._layout = QVBoxLayout(self)
+        self._layout.setContentsMargins(0, 0, 0, 0)
+        self._layout.setSpacing(10)
 
         # Control toolbar card (2 compact rows to prevent button clipping)
-        ctrl = QFrame()
-        ctrl.setObjectName("card")
-        cv = QVBoxLayout(ctrl)
+        self._ctrl = QFrame()
+        self._ctrl.setObjectName("card")
+        cv = QVBoxLayout(self._ctrl)
         cv.setContentsMargins(12, 8, 12, 8)
         cv.setSpacing(6)
 
@@ -228,9 +314,10 @@ class RemoteScreenPanel(QWidget):
         row1.addWidget(self.monitor_box)
 
         self.quality_box = QComboBox()
-        self.quality_box.addItem("Quality: High", (12, 1600, 75))
-        self.quality_box.addItem("Quality: Balanced", (8, 1280, 62))
-        self.quality_box.addItem("Quality: Low BW", (5, 960, 48))
+        self.quality_box.addItem("Quality: High", (12, 1600, 72))
+        self.quality_box.addItem("Quality: Balanced", (10, 1280, 56))
+        self.quality_box.addItem("Quality: Ultra Fast", (12, 960, 46))
+        self.quality_box.addItem("Quality: Low BW", (5, 960, 44))
         self.quality_box.setCurrentIndex(1)
         self.quality_box.currentIndexChanged.connect(self._on_quality_changed)
         row1.addWidget(self.quality_box)
@@ -246,6 +333,12 @@ class RemoteScreenPanel(QWidget):
         self.pause_btn.toggled.connect(self._on_pause)
         row2.addWidget(self.pause_btn)
 
+        self.fill_btn = QPushButton("Fill Screen")
+        self.fill_btn.setCheckable(True)
+        self.fill_btn.setToolTip("Toggle Fit (keep aspect ratio) vs Fill (edge-to-edge)")
+        self.fill_btn.toggled.connect(self._on_fill_toggled)
+        row2.addWidget(self.fill_btn)
+
         if interactive:
             vscode_btn = QPushButton("Open VS Code")
             vscode_btn.setToolTip("Launch VS Code on student's laptop (requires remote control permission)")
@@ -260,11 +353,11 @@ class RemoteScreenPanel(QWidget):
         shot_btn.clicked.connect(self.capture_screenshot)
         row2.addWidget(shot_btn)
 
-        fs_btn = QPushButton("Fullscreen")
-        fs_btn.clicked.connect(self._toggle_fullscreen)
-        row2.addWidget(fs_btn)
+        self.fs_btn = QPushButton("Fullscreen (F11)")
+        self.fs_btn.clicked.connect(self._toggle_fullscreen)
+        row2.addWidget(self.fs_btn)
         cv.addLayout(row2)
-        layout.addWidget(ctrl)
+        self._layout.addWidget(self._ctrl)
 
         self.canvas = ScreenCanvas(interactive=interactive)
         self.canvas.input_event.connect(self.input_event.emit)
@@ -277,13 +370,13 @@ class RemoteScreenPanel(QWidget):
         self.ann_toolbar.mode_toggled.connect(self.annotation_mode_changed.emit)
         self.ann_toolbar.export_png_requested.connect(lambda: self.canvas.overlay.export_png(self.canvas.current_pixmap()))
         self.ann_toolbar.export_pdf_requested.connect(lambda: self.canvas.overlay.export_pdf(self.canvas.current_pixmap()))
-        ann_scroll = QFrame()
-        ann_scroll.setObjectName("card")
-        al = QHBoxLayout(ann_scroll)
+        self._ann_card = QFrame()
+        self._ann_card.setObjectName("card")
+        al = QHBoxLayout(self._ann_card)
         al.setContentsMargins(6, 6, 6, 6)
         al.addWidget(self.ann_toolbar)
-        layout.addWidget(ann_scroll)
-        layout.addWidget(self.canvas, 1)
+        self._layout.addWidget(self._ann_card)
+        self._layout.addWidget(self.canvas, 1)
 
     def set_permissions(self, screen_allowed: bool, control_allowed: bool, paused: bool) -> None:
         if screen_allowed:
@@ -317,14 +410,17 @@ class RemoteScreenPanel(QWidget):
         self.monitor_box.blockSignals(False)
 
     def display_frame_message(self, msg: dict) -> None:
+        if self.canvas.paused:
+            return
         data_b64 = msg.get("data", "")
         if not data_b64:
             return
         try:
-            raw = base64.b64decode(data_b64.encode("ascii"))
+            raw = base64.b64decode(data_b64)
             img = QImage.fromData(raw, "JPEG")
             if not img.isNull():
                 self.canvas.set_frame(QPixmap.fromImage(img))
+                self.frame_received.emit(raw)
         except Exception:
             pass
 
@@ -342,6 +438,20 @@ class RemoteScreenPanel(QWidget):
     def _on_pause(self, checked: bool) -> None:
         self.canvas.paused = checked
         self.pause_btn.setText("Resume View" if checked else "Pause View")
+        if self._fs_host:
+            self._fs_host.pause_btn.blockSignals(True)
+            self._fs_host.pause_btn.setChecked(checked)
+            self._fs_host.pause_btn.setText("Resume" if checked else "Pause")
+            self._fs_host.pause_btn.blockSignals(False)
+
+    def _on_fill_toggled(self, checked: bool) -> None:
+        self.canvas.set_fill_mode(checked)
+        self.fill_btn.setText("Fit Screen" if checked else "Fill Screen")
+        if self._fs_host:
+            self._fs_host.fill_btn.blockSignals(True)
+            self._fs_host.fill_btn.setChecked(checked)
+            self._fs_host.fill_btn.setText("Fit Screen" if checked else "Fill Screen")
+            self._fs_host.fill_btn.blockSignals(False)
 
     def _send_clipboard(self) -> None:
         txt, ok = QInputDialog.getMultiLineText(self, "Paste to Student", "Text to paste at remote cursor:")
@@ -351,17 +461,61 @@ class RemoteScreenPanel(QWidget):
     def capture_screenshot(self) -> None:
         comp = self.canvas.overlay.render_composite(self.canvas.current_pixmap())
         default_dir = get_local_snapshots_dir()
-        path, _ = QFileDialog.getSaveFileName(self, "Save Screenshot", str(default_dir / "lesson_screenshot.png"), "PNG Images (*.png)")
+        parent = self._fs_host or self
+        path, _ = QFileDialog.getSaveFileName(parent, "Save Screenshot", str(default_dir / "lesson_screenshot.png"), "PNG Images (*.png)")
         if path:
             comp.save(path, "PNG")
-            QMessageBox.information(self, "Saved", f"Screenshot saved to:\n{path}")
+            QMessageBox.information(parent, "Saved", f"Screenshot saved to:\n{path}")
 
     def _toggle_fullscreen(self) -> None:
-        win = self.window()
-        if win.isFullScreen():
-            win.showNormal()
-        else:
-            win.showFullScreen()
+        if self._fs_host is not None:
+            self._exit_fullscreen()
+            return
+        host = _FullscreenHost(interactive=self._interactive)
+        host.exit_requested.connect(self._exit_fullscreen)
+        host.fill_btn.setChecked(self.canvas.fill_mode)
+        host.fill_btn.setText("Fit Screen" if self.canvas.fill_mode else "Fill Screen")
+        host.fill_btn.toggled.connect(self._on_fill_toggled)
+        host.ann_btn.setChecked(self.canvas.overlay.active)
+        host.ann_btn.toggled.connect(self.ann_toolbar.toggle_btn.setChecked)
+        host.pause_btn.setChecked(self.canvas.paused)
+        host.pause_btn.setText("Resume" if self.canvas.paused else "Pause")
+        host.pause_btn.toggled.connect(self._on_pause)
+        if host.vscode_btn:
+            host.vscode_btn.clicked.connect(lambda: self.input_event.emit({"type": "input_event", "action": "open_vscode"}))
+        host.shot_btn.clicked.connect(self.capture_screenshot)
+
+        # Move the live canvas into the frameless fullscreen host
+        self._layout.removeWidget(self.canvas)
+        host.root.addWidget(self.canvas, 1)
+        self._fs_host = host
+        self.canvas.set_fill_mode(True)  # Edge-to-edge by default in fullscreen
+        self.fill_btn.blockSignals(True)
+        self.fill_btn.setChecked(True)
+        self.fill_btn.setText("Fit Screen")
+        self.fill_btn.blockSignals(False)
+        host.fill_btn.blockSignals(True)
+        host.fill_btn.setChecked(True)
+        host.fill_btn.setText("Fit Screen")
+        host.fill_btn.blockSignals(False)
+        host.showFullScreen()
+        self.canvas.setFocus()
+
+    def _exit_fullscreen(self) -> None:
+        if self._fs_host is None:
+            return
+        host = self._fs_host
+        self._fs_host = None
+        host.root.removeWidget(self.canvas)
+        self._layout.addWidget(self.canvas, 1)
+        self.canvas.set_fill_mode(False)
+        self.fill_btn.blockSignals(True)
+        self.fill_btn.setChecked(False)
+        self.fill_btn.setText("Fill Screen")
+        self.fill_btn.blockSignals(False)
+        host.close()
+        host.deleteLater()
+        self.canvas.setFocus()
 
     def set_latency(self, ms: int) -> None:
         color = "#22C55E" if ms < 120 else ("#F59E0B" if ms < 300 else "#EF4444")

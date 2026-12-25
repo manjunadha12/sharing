@@ -45,20 +45,78 @@ def _ensure_profile_id(db: Session, user: User) -> str:
     return user.profile_id
 
 
+def _deliver_email(to_email: str, subject: str, text_body: str, html_body: str) -> None:
+    """Deliver email via Resend HTTPS API (recommended on Railway) or Gmail SMTP (587 -> 465 SSL fallback)."""
+    api_key = settings.resend_api_key.strip()
+    if api_key:
+        resp = httpx.post(
+            "https://api.resend.com/emails",
+            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+            json={
+                "from": settings.resend_from_email.strip() or "onboarding@resend.dev",
+                "to": [to_email],
+                "subject": subject,
+                "text": text_body,
+                "html": html_body,
+            },
+            timeout=12.0,
+        )
+        if resp.status_code >= 400:
+            raise RuntimeError(f"Resend API error {resp.status_code}: {resp.text[:200]}")
+        return
+
+    if not settings.smtp_user or not settings.smtp_password:
+        raise RuntimeError(
+            "Email OTP is not configured yet. Set RESEND_API_KEY (recommended on Railway) "
+            "or SMTP_USER/SMTP_PASSWORD in server environment variables."
+        )
+
+    msg = EmailMessage()
+    msg["Subject"] = subject
+    msg["From"] = f"{settings.smtp_from_name} <{settings.smtp_user}>"
+    msg["To"] = to_email
+    msg.set_content(text_body)
+    msg.add_alternative(html_body, subtype="html")
+    password = settings.smtp_password.replace(" ", "")
+
+    last_exc: Exception | None = None
+    # Try STARTTLS (587) with fast 6s timeout, then SSL (465) fallback
+    try:
+        with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=6) as server:
+            server.ehlo()
+            server.starttls()
+            server.ehlo()
+            server.login(settings.smtp_user, password)
+            server.send_message(msg)
+        return
+    except Exception as exc:
+        last_exc = exc
+        logger.warning("SMTP STARTTLS (%s:%s) failed: %s", settings.smtp_host, settings.smtp_port, exc)
+
+    try:
+        with smtplib.SMTP_SSL(settings.smtp_host, 465, timeout=6) as server:
+            server.login(settings.smtp_user, password)
+            server.send_message(msg)
+        return
+    except Exception as exc:
+        logger.warning("SMTP SSL (%s:465) failed: %s", settings.smtp_host, exc)
+        raise RuntimeError(
+            f"Outbound SMTP blocked or timed out ({last_exc}; SSL: {exc}). "
+            "On Railway, add RESEND_API_KEY to send Email OTP over HTTPS."
+        ) from exc
+
+
 def _send_profile_id_email(to_email: str, display_name: str, role: str, profile_id: str) -> bool:
     """Send welcome email containing the newly registered user's unique Profile ID.
 
-    Never blocks or breaks registration if SMTP is unconfigured or unreachable.
+    Never blocks or breaks registration if email delivery is unconfigured or unreachable.
     """
-    if not settings.smtp_user or not settings.smtp_password:
-        logger.info("SMTP not configured; skipping Profile ID email for %s (%s)", to_email, profile_id)
+    if not settings.resend_api_key.strip() and (not settings.smtp_user or not settings.smtp_password):
+        logger.info("Email not configured; skipping Profile ID email for %s (%s)", to_email, profile_id)
         return False
     role_label = "Teacher" if str(role).lower() == "teacher" else "Student"
-    msg = EmailMessage()
-    msg["Subject"] = f"Welcome to {settings.smtp_from_name} — Your {role_label} Profile ID: {profile_id}"
-    msg["From"] = f"{settings.smtp_from_name} <{settings.smtp_user}>"
-    msg["To"] = to_email
-    msg.set_content(
+    subject = f"Welcome to {settings.smtp_from_name} — Your {role_label} Profile ID: {profile_id}"
+    text_body = (
         f"Hi {display_name},\n\n"
         f"Your {role_label} account on {settings.smtp_from_name} has been created!\n\n"
         f"Your Unique Profile ID is:\n\n"
@@ -67,25 +125,18 @@ def _send_profile_id_email(to_email: str, display_name: str, role: str, profile_
         "Share it to connect in Chat or (for students, when enabled) share your folders read-only.\n\n"
         f"— {settings.smtp_from_name}"
     )
-    msg.add_alternative(
+    html_body = (
         f"""<!doctype html><html><body style="font-family:'Segoe UI',sans-serif;background:#eef2ff;color:#181b29;padding:24px;">
         <div style="max-width:480px;margin:0 auto;background:#ffffff;border:1px solid #d1d5db;border-radius:14px;padding:28px;">
-          <h2 style="margin:0 0 8px;color:#4f46e5;">Welcome, {display_name}!</h2>
+          <h2 style="margin:0 0 8px;color:#4f46e5;">Welcome, {html.escape(display_name)}!</h2>
           <p style="color:#475569;margin:0 0 18px;">Your <b>{role_label}</b> account on <b>{settings.smtp_from_name}</b> is ready. Save your unique Profile ID:</p>
           <div style="font-size:28px;font-weight:800;letter-spacing:3px;text-align:center;background:#eef2ff;
                border:1.5px solid #c7d2fe;border-radius:10px;padding:14px;color:#312e81;font-family:Consolas,monospace;">{profile_id}</div>
           <p style="color:#64748b;font-size:12.5px;margin:18px 0 0;">This ID is shown in your profile sidebar and Settings. Share it with your teacher or student to connect in Chat.</p>
-        </div></body></html>""",
-        subtype="html",
+        </div></body></html>"""
     )
-    password = settings.smtp_password.replace(" ", "")
     try:
-        with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=15) as server:
-            server.ehlo()
-            server.starttls()
-            server.ehlo()
-            server.login(settings.smtp_user, password)
-            server.send_message(msg)
+        _deliver_email(to_email, subject, text_body, html_body)
         return True
     except Exception as exc:
         logger.warning("Failed to send Profile ID email to %s: %s", to_email, exc)
@@ -436,27 +487,24 @@ def google_oauth_poll(state: str):
     return {"status": "complete", "auth": result}
 
 
-# --- Email OTP Sign-In (Gmail SMTP TLS) ---
+# --- Email OTP Sign-In (Resend HTTPS API or Gmail SMTP TLS/SSL) ---
 def _send_otp_email(to_email: str, code: str) -> None:
-    if not settings.smtp_user or not settings.smtp_password:
+    if not settings.resend_api_key.strip() and (not settings.smtp_user or not settings.smtp_password):
         raise HTTPException(
             status_code=503,
             detail=(
-                "Email OTP sender address is not configured yet. "
-                "Set SMTP_USER (your Gmail address) in backend/.env and restart the server."
+                "Email OTP is not configured yet. Set RESEND_API_KEY (recommended on Railway) "
+                "or SMTP_USER/SMTP_PASSWORD in server environment variables."
             ),
         )
-    msg = EmailMessage()
-    msg["Subject"] = f"Your {settings.smtp_from_name} Sign-In Code: {code}"
-    msg["From"] = f"{settings.smtp_from_name} <{settings.smtp_user}>"
-    msg["To"] = to_email
-    msg.set_content(
+    subject = f"Your {settings.smtp_from_name} Sign-In Code: {code}"
+    text_body = (
         f"Your 6-digit verification code for {settings.smtp_from_name} is:\n\n"
         f"    {code}\n\n"
         f"This code expires in {settings.otp_expire_minutes} minutes.\n"
         "If you did not request this code, you can safely ignore this email."
     )
-    msg.add_alternative(
+    html_body = (
         f"""<!doctype html><html><body style="font-family:'Segoe UI',sans-serif;background:#f4f5f7;color:#111827;padding:24px;">
         <div style="max-width:460px;margin:0 auto;background:#ffffff;border:1px solid #d1d5db;border-radius:12px;padding:28px;">
           <h2 style="margin:0 0 10px;color:#111827;">{settings.smtp_from_name}</h2>
@@ -464,28 +512,25 @@ def _send_otp_email(to_email: str, code: str) -> None:
           <div style="font-size:32px;font-weight:800;letter-spacing:8px;text-align:center;background:#f3f4f6;
                border:1px solid #d1d5db;border-radius:10px;padding:14px;color:#111827;">{code}</div>
           <p style="color:#6b7280;font-size:12.5px;margin:18px 0 0;">Expires in {settings.otp_expire_minutes} minutes. Do not share this code with anyone.</p>
-        </div></body></html>""",
-        subtype="html",
+        </div></body></html>"""
     )
-    password = settings.smtp_password.replace(" ", "")
     try:
-        with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=15) as server:
-            server.ehlo()
-            server.starttls()
-            server.ehlo()
-            server.login(settings.smtp_user, password)
-            server.send_message(msg)
+        _deliver_email(to_email, subject, text_body, html_body)
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Failed to send OTP email: {exc}") from exc
 
 
 @router.get("/otp/status")
 def otp_status():
+    resend_ok = bool(settings.resend_api_key.strip())
+    smtp_ok = bool(settings.smtp_user and settings.smtp_password)
     return {
-        "configured": bool(settings.smtp_user and settings.smtp_password),
+        "configured": resend_ok or smtp_ok,
+        "provider": "resend" if resend_ok else ("smtp" if smtp_ok else "none"),
         "smtp_host": settings.smtp_host,
         "smtp_user_set": bool(settings.smtp_user),
         "password_set": bool(settings.smtp_password),
+        "resend_configured": resend_ok,
         "expire_minutes": settings.otp_expire_minutes,
     }
 

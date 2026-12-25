@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 from typing import Optional
 
 from PySide6.QtCore import QRectF, QSize, Qt, QTimer
@@ -710,6 +711,8 @@ class TeacherMainWindow(QMainWindow):
         self.remote_panel.annotation_clear.connect(lambda: self.ws.send({"type": "annotation_clear"}))
         self.remote_panel.annotation_mode_changed.connect(lambda on: self.ws.send({"type": "annotation_mode", "enabled": on}))
         self.remote_panel.screen_config_requested.connect(self.ws.send)
+        self.remote_panel.frame_received.connect(self._maybe_save_home_preview)
+        self._last_preview_saved = 0.0
 
         self.whiteboard.op_created.connect(lambda op: self.ws.send({"type": "whiteboard_op", "op": op}))
         self.whiteboard.op_undone.connect(lambda oid: self.ws.send({"type": "whiteboard_undo", "op_id": oid}))
@@ -878,10 +881,25 @@ class TeacherMainWindow(QMainWindow):
             except Exception:
                 pass
 
+    def _maybe_save_home_preview(self, jpeg_bytes: bytes) -> None:
+        now = time.monotonic()
+        if self._last_preview_saved > 0 and (now - self._last_preview_saved) < 10.0:
+            return
+        self._last_preview_saved = now
+        sess = self.current_session or {}
+        key = sess.get("access_code") or sess.get("id") or "student"
+        self.device_home.save_device_preview(
+            key=key,
+            jpeg_bytes=jpeg_bytes,
+            session_code=str(sess.get("access_code") or ""),
+            student_name=str(sess.get("student_display_name") or ""),
+        )
+
     def _on_ws_message(self, msg: dict) -> None:
         mtype = msg.get("type", "")
         if mtype == "screen_frame":
-            self.remote_panel.display_frame_message(msg)
+            if not self.isMinimized():
+                self.remote_panel.display_frame_message(msg)
         elif mtype == "monitor_list":
             self.remote_panel.update_monitors(msg.get("monitors", []))
         elif mtype in ("connection_request", "session_approved", "session_rejected", "permissions_updated", "session_ended"):

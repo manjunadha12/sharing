@@ -58,8 +58,8 @@ class StudioWebSocketClient(QObject):
     def send(self, payload: dict[str, Any]) -> bool:
         if not self._running:
             return False
-        # Drop older screen frames when backpressured so mouse/chat stays snappy
-        if payload.get("type") in ("screen_frame", "audio_chunk") and self._outbox.qsize() > 20:
+        # Aggressively drop stale screen/audio frames when backpressured so mouse, keyboard, and chat stay instant
+        if payload.get("type") in ("screen_frame", "audio_chunk") and self._outbox.qsize() > 2:
             return False
         try:
             self._outbox.put_nowait(payload)
@@ -132,10 +132,31 @@ class StudioWebSocketClient(QObject):
             try:
                 item = self._outbox.get_nowait()
             except queue.Empty:
-                await asyncio.sleep(0.008)
+                await asyncio.sleep(0.012)
                 continue
             if item is None:
                 return
+            # Latest-frame-wins: drain queued older screen_frames while preserving all other events in order
+            if item.get("type") == "screen_frame":
+                latest_frame = item
+                deferred = []
+                while True:
+                    try:
+                        nxt = self._outbox.get_nowait()
+                    except queue.Empty:
+                        break
+                    if nxt is None:
+                        return
+                    if nxt.get("type") == "screen_frame":
+                        latest_frame = nxt
+                    else:
+                        deferred.append(nxt)
+                for ev in deferred:
+                    try:
+                        await ws.send(json.dumps(ev))
+                    except Exception:
+                        return
+                item = latest_frame
             try:
                 await ws.send(json.dumps(item))
             except Exception:

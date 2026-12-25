@@ -6,7 +6,7 @@ import json
 import logging
 import os
 import secrets
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -84,6 +84,8 @@ class AppSettings:
     profile_id: str = ""
     folder_share_enabled: bool = False
     auto_check_updates: bool = True
+    trusted_teacher_ids: list = field(default_factory=list)
+    trusted_teacher_names: dict = field(default_factory=dict)
 
     def resolved_download_dir(self) -> Path:
         if self.download_dir:

@@ -100,8 +100,14 @@ class ConsentApprovalDialog(QDialog):
 
         self.checks["screen"].toggled.connect(_on_screen_toggle)
 
+        self.trust_cb = QCheckBox(
+            f"Trust {teacher_name or 'this teacher'} for future sessions (auto-approve selected access — revoke anytime in Settings)"
+        )
+        self.trust_cb.setChecked(False)  # Always opt-in!
+        lay.addWidget(self.trust_cb)
+
         note = QLabel(
-            "You can pause, revoke, or disconnect at any time. Windows UAC and protected security prompts are never bypassed."
+            "You can pause, revoke trust, or disconnect at any time. The active remote-control banner stays visible whenever access is active. Windows UAC prompts are never bypassed."
         )
         note.setProperty("role", "muted")
         note.setWordWrap(True)
@@ -132,4 +138,5 @@ class ConsentApprovalDialog(QDialog):
             "whiteboard": self.wb_cb.isChecked(),
             "files": self.file_cb.isChecked(),
             "voice": False,
+            "trust_teacher": self.trust_cb.isChecked(),
         }

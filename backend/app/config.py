@@ -65,6 +65,9 @@ class Settings(BaseSettings):
     smtp_user: str = ""
     smtp_password: str = ""
     smtp_from_name: str = "Remote Coding Teaching Studio"
+    # Optional HTTPS Email API (recommended on Railway where outbound SMTP 587/465 is blocked)
+    resend_api_key: str = ""
+    resend_from_email: str = "Remote Coding Teaching Studio <onboarding@resend.dev>"
     otp_expire_minutes: int = 10
 
     # Optional release manifest path

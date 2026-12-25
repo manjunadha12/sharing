@@ -43,7 +43,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from shared.config import get_app_data_dir
+from shared.config import get_app_data_dir, get_local_snapshots_dir
 from shared.widgets.flow_layout import FlowLayout
 
 
@@ -494,6 +494,38 @@ class DeviceHomePanel(QWidget):
         fl.addWidget(self.page_size_box)
         root.addWidget(foot)
 
+    def save_device_preview(self, key: str, jpeg_bytes: bytes, session_code: str = "", student_name: str = "") -> None:
+        """Persist a compact preview thumbnail for a saved device or session and refresh Home cards."""
+        if not jpeg_bytes:
+            return
+        safe_key = "".join(c for c in str(key or session_code or "student").upper() if c.isalnum() or c in "-_")[:32] or "student"
+        out_path = get_local_snapshots_dir() / f"preview_{safe_key}.jpg"
+        try:
+            out_path.write_bytes(jpeg_bytes)
+        except Exception:
+            return
+        updated = False
+        code_up = str(session_code or "").upper()
+        for d in self._saved_devices:
+            dc = str(d.get("code", "")).upper()
+            dn = str(d.get("name", "")).strip().lower()
+            if (code_up and dc == code_up) or (student_name and dn == student_name.strip().lower()) or (safe_key and dc == safe_key):
+                d["thumbnail_path"] = str(out_path)
+                d["last_active"] = datetime.now().isoformat()
+                updated = True
+        if updated:
+            self._save_devices()
+        # Remember latest preview for session cards too
+        if not hasattr(self, "_session_thumbs"):
+            self._session_thumbs: dict[str, str] = {}
+        for k in (code_up, str(key or "").upper()):
+            if k:
+                self._session_thumbs[k] = str(out_path)
+        if student_name:
+            self._session_thumbs[student_name.strip().lower()] = str(out_path)
+        if self.isVisible():
+            self._render()
+
     def set_sessions(self, sessions: list[dict], active_session: Optional[dict] = None) -> None:
         self._sessions = list(sessions)
         if active_session and not any(s.get("id") == active_session.get("id") for s in self._sessions):
@@ -513,6 +545,14 @@ class DeviceHomePanel(QWidget):
             code = str(s.get("access_code", "")).upper()
             if code and code in seen_codes:
                 continue
+            thumbs = getattr(self, "_session_thumbs", {})
+            sid_key = str(s.get("id", "")).upper()
+            sname_key = str(s.get("student_display_name") or "").strip().lower()
+            thumb_path = thumbs.get(code) or thumbs.get(sid_key) or thumbs.get(sname_key) or ""
+            if not thumb_path:
+                cand = get_local_snapshots_dir() / f"preview_{code or sid_key}.jpg"
+                if cand.exists():
+                    thumb_path = str(cand)
             merged.append(
                 {
                     "id": f"sess:{s.get('id', '')}",
@@ -522,6 +562,7 @@ class DeviceHomePanel(QWidget):
                     "status": str(s.get("status", "offline")).lower(),
                     "last_active": s.get("updated_at") or s.get("created_at") or "",
                     "favorite": False,
+                    "thumbnail_path": thumb_path,
                     "subtitle": f"Session: {s.get('title', 'Coding Lesson')}",
                     "source": "session",
                 }
