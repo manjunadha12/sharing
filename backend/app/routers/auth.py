@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import logging
 import secrets
 import smtplib
@@ -278,8 +279,8 @@ def google_oauth_start(role: str = Query(default="teacher", pattern=r"^(teacher|
     _GOOGLE_STATES[state] = {"role": role, "created_at": time.time(), "status": "pending", "result": None}
 
     params = {
-        "client_id": settings.google_client_id,
-        "redirect_uri": settings.google_redirect_uri,
+        "client_id": settings.google_client_id.strip(),
+        "redirect_uri": settings.google_redirect_uri.strip(),
         "response_type": "code",
         "scope": "openid email profile",
         "state": state,
@@ -318,14 +319,29 @@ async def google_oauth_callback(
                 "https://oauth2.googleapis.com/token",
                 data={
                     "code": code,
-                    "client_id": settings.google_client_id,
-                    "client_secret": settings.google_client_secret,
-                    "redirect_uri": settings.google_redirect_uri,
+                    "client_id": settings.google_client_id.strip(),
+                    "client_secret": settings.google_client_secret.strip(),
+                    "redirect_uri": settings.google_redirect_uri.strip(),
                     "grant_type": "authorization_code",
                 },
             )
             if tok_resp.status_code >= 400:
-                raise RuntimeError("Failed to exchange Google authorization code.")
+                try:
+                    err_body = tok_resp.json()
+                    g_err = str(err_body.get("error") or "")
+                    g_desc = str(err_body.get("error_description") or "")
+                except Exception:
+                    g_err, g_desc = "", tok_resp.text[:200]
+                logger.warning(
+                    "Google token exchange failed: status=%s error=%s desc=%s",
+                    tok_resp.status_code, g_err, g_desc,
+                )
+                detail = f"{g_err}: {g_desc}".strip(": ")
+                raise RuntimeError(
+                    f"Failed to exchange Google authorization code ({detail})."
+                    if detail
+                    else "Failed to exchange Google authorization code."
+                )
             g_tokens = tok_resp.json()
 
             userinfo_resp = await client.get(
@@ -395,8 +411,9 @@ async def google_oauth_callback(
     except Exception as exc:
         entry["status"] = "failed"
         entry["error"] = str(exc)
+        safe_msg = html.escape(str(exc))
         return HTMLResponse(
-            f"<h2>Google Sign-In Failed</h2><p>{exc}</p>",
+            f"<h2>Google Sign-In Failed</h2><p>{safe_msg}</p>",
             status_code=500,
         )
 
