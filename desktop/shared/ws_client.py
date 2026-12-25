@@ -58,8 +58,8 @@ class StudioWebSocketClient(QObject):
     def send(self, payload: dict[str, Any]) -> bool:
         if not self._running:
             return False
-        # Aggressively drop stale screen/audio frames when backpressured so mouse, keyboard, and chat stay instant
-        if payload.get("type") in ("screen_frame", "audio_chunk") and self._outbox.qsize() > 2:
+        # Aggressively drop stale screen/audio frames so the viewer always gets the newest frame with minimal lag
+        if payload.get("type") in ("screen_frame", "audio_chunk") and self._outbox.qsize() > 1:
             return False
         try:
             self._outbox.put_nowait(payload)

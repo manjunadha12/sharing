@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
@@ -29,6 +30,9 @@ class SessionRoom:
     whiteboard_ops: List[dict[str, Any]] = field(default_factory=list)
     active_code_demo: Optional[dict[str, Any]] = None
     last_screen_config: Optional[dict[str, Any]] = None
+    # Fast in-memory permission cache (updated immediately on every mutation + 1s TTL)
+    cached_perms: Optional[dict[str, Any]] = None
+    cached_perms_ts: float = 0.0
 
 
 class RoomManager:
@@ -65,6 +69,12 @@ class RoomManager:
 
     def clear_room(self, session_id: str) -> None:
         self._rooms.pop(session_id, None)
+
+    def update_room_perms(self, session_id: str, perms: dict[str, Any]) -> None:
+        room = self._rooms.get(session_id)
+        if room is not None:
+            room.cached_perms = dict(perms)
+            room.cached_perms_ts = time.monotonic()
 
     def get_presence(self, session_id: str) -> List[dict[str, Any]]:
         room = self._rooms.get(session_id)

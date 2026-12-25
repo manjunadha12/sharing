@@ -312,6 +312,16 @@ async def approve_session(
         ip_address=get_client_ip(request),
     )
     serialized = serialize_session(session)
+    room_manager.update_room_perms(session.id, {
+        "status": session.status,
+        "screen_share_allowed": bool(session.screen_share_allowed),
+        "remote_control_allowed": bool(session.remote_control_allowed),
+        "control_paused": bool(session.control_paused),
+        "whiteboard_student_draw": bool(session.whiteboard_student_draw),
+        "file_transfer_allowed": bool(session.file_transfer_allowed),
+        "voice_allowed": bool(session.voice_allowed),
+        "annotation_enabled": bool(session.annotation_enabled),
+    })
     await room_manager.broadcast(
         session.id,
         {"type": event_type, "session": serialized.model_dump(mode="json")},
@@ -378,6 +388,16 @@ async def update_permissions(
         session_id=session.id,
         user_id=user.id,
     )
+    room_manager.update_room_perms(session.id, {
+        "status": session.status,
+        "screen_share_allowed": bool(session.screen_share_allowed),
+        "remote_control_allowed": bool(session.remote_control_allowed),
+        "control_paused": bool(session.control_paused),
+        "whiteboard_student_draw": bool(session.whiteboard_student_draw),
+        "file_transfer_allowed": bool(session.file_transfer_allowed),
+        "voice_allowed": bool(session.voice_allowed),
+        "annotation_enabled": bool(session.annotation_enabled),
+    })
     await room_manager.broadcast(
         session.id,
         {"type": "permissions_updated", "session": serialized.model_dump(mode="json")},

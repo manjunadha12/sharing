@@ -5,7 +5,7 @@ from __future__ import annotations
 APP_NAME = "Remote Coding Teaching Studio"
 TEACHER_APP_NAME = "Teacher Studio"
 STUDENT_APP_NAME = "Student Studio"
-APP_VERSION = "1.0.2"
+APP_VERSION = "1.0.3"
 
 DEFAULT_SERVER_URL = "https://remote-coding-teaching-studio-api-production.up.railway.app"
 DEFAULT_WS_URL = "wss://remote-coding-teaching-studio-api-production.up.railway.app"

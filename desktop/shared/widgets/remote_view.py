@@ -145,9 +145,9 @@ class ScreenCanvas(QWidget):
     def mouseMoveEvent(self, event) -> None:
         if not self._can_send_input():
             return
-        # Throttle mouse move packets to ~25 Hz so the WebSocket stays snappy and UI never lags
+        # Throttle mouse move packets to ~30 Hz so remote cursor feels snappy without flooding WS
         now = time.monotonic()
-        if now - self._last_move_sent < 0.04:
+        if now - self._last_move_sent < 0.033:
             return
         pt = self._to_norm(event.position())
         if pt:
@@ -244,6 +244,18 @@ class _FullscreenHost(QWidget):
         self.fill_btn.setCheckable(True)
         bl.addWidget(self.fill_btn)
 
+        self.quality_box = QComboBox()
+        self.quality_box.setStyleSheet(
+            "QComboBox { background:rgba(255,255,255,0.12); color:#F8FAFC; border:1px solid rgba(255,255,255,0.20);"
+            " border-radius:7px; padding:4px 10px; font-weight:600; font-size:12px; }"
+            "QComboBox QAbstractItemView { background:#181B29; color:#F8FAFC; selection-background-color:#5545E8; }"
+        )
+        self.quality_box.addItem("Sharp 1080p", (12, 1920, 76))
+        self.quality_box.addItem("Balanced HD", (12, 1600, 72))
+        self.quality_box.addItem("Fast", (15, 1280, 64))
+        self.quality_box.setCurrentIndex(1)
+        bl.addWidget(self.quality_box)
+
         self.ann_btn = QPushButton("Annotate")
         self.ann_btn.setCheckable(True)
         bl.addWidget(self.ann_btn)
@@ -314,10 +326,9 @@ class RemoteScreenPanel(QWidget):
         row1.addWidget(self.monitor_box)
 
         self.quality_box = QComboBox()
-        self.quality_box.addItem("Quality: High", (12, 1600, 72))
-        self.quality_box.addItem("Quality: Balanced", (10, 1280, 56))
-        self.quality_box.addItem("Quality: Ultra Fast", (12, 960, 46))
-        self.quality_box.addItem("Quality: Low BW", (5, 960, 44))
+        self.quality_box.addItem("Sharp 1080p", (12, 1920, 76))
+        self.quality_box.addItem("Balanced HD", (12, 1600, 72))
+        self.quality_box.addItem("Fast", (15, 1280, 64))
         self.quality_box.setCurrentIndex(1)
         self.quality_box.currentIndexChanged.connect(self._on_quality_changed)
         row1.addWidget(self.quality_box)
@@ -429,11 +440,18 @@ class RemoteScreenPanel(QWidget):
         self.canvas.monitor_index = int(idx)
         self.screen_config_requested.emit({"type": "screen_config", "monitor_index": int(idx)})
 
-    def _on_quality_changed(self) -> None:
+    def _on_quality_changed(self, _idx: int = -1) -> None:
         val = self.quality_box.currentData()
         if val:
             fps, mw, q = val
             self.screen_config_requested.emit({"type": "screen_config", "fps": fps, "max_width": mw, "quality": q})
+        if self._fs_host:
+            self._fs_host.quality_box.blockSignals(True)
+            self._fs_host.quality_box.setCurrentIndex(self.quality_box.currentIndex())
+            self._fs_host.quality_box.blockSignals(False)
+
+    def _on_fs_quality_changed(self, idx: int) -> None:
+        self.quality_box.setCurrentIndex(idx)
 
     def _on_pause(self, checked: bool) -> None:
         self.canvas.paused = checked
@@ -476,6 +494,8 @@ class RemoteScreenPanel(QWidget):
         host.fill_btn.setChecked(self.canvas.fill_mode)
         host.fill_btn.setText("Fit Screen" if self.canvas.fill_mode else "Fill Screen")
         host.fill_btn.toggled.connect(self._on_fill_toggled)
+        host.quality_box.setCurrentIndex(self.quality_box.currentIndex())
+        host.quality_box.currentIndexChanged.connect(self._on_fs_quality_changed)
         host.ann_btn.setChecked(self.canvas.overlay.active)
         host.ann_btn.toggled.connect(self.ann_toolbar.toggle_btn.setChecked)
         host.pause_btn.setChecked(self.canvas.paused)

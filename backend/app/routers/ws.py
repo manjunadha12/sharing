@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from typing import Any
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
@@ -43,6 +44,31 @@ def _authenticate_ws(token: str, session_id: str, db: Session) -> tuple[User, Te
 def _refresh_session(db: Session, session_id: str) -> TeachingSession | None:
     db.expire_all()
     return db.query(TeachingSession).filter(TeachingSession.id == session_id).first()
+
+
+def _get_cached_perms(db: Session, room, session_id: str, ttl: float = 1.0) -> dict[str, Any] | None:
+    """Avoid hitting PostgreSQL on every screen frame / mouse move; mutations invalidate instantly."""
+    now = time.monotonic()
+    if room.cached_perms is not None and (now - room.cached_perms_ts) < ttl:
+        return room.cached_perms
+    cur = _refresh_session(db, session_id)
+    if not cur:
+        room.cached_perms = None
+        room.cached_perms_ts = now
+        return None
+    perms = {
+        "status": cur.status,
+        "screen_share_allowed": bool(cur.screen_share_allowed),
+        "remote_control_allowed": bool(cur.remote_control_allowed),
+        "control_paused": bool(cur.control_paused),
+        "whiteboard_student_draw": bool(cur.whiteboard_student_draw),
+        "file_transfer_allowed": bool(cur.file_transfer_allowed),
+        "voice_allowed": bool(cur.voice_allowed),
+        "annotation_enabled": bool(cur.annotation_enabled),
+    }
+    room.cached_perms = perms
+    room.cached_perms_ts = now
+    return perms
 
 
 @router.websocket("/ws/sessions/{session_id}")
@@ -132,8 +158,8 @@ async def session_websocket(websocket: WebSocket, session_id: str):
 
             # Screen frame & monitor metadata (ONLY student -> teacher, and ONLY when screen_share_allowed!)
             if mtype in ("screen_frame", "monitor_list", "screen_config"):
-                cur = _refresh_session(db, session_id)
-                if not cur or cur.status != "active" or not cur.screen_share_allowed:
+                perms = _get_cached_perms(db, room, session_id)
+                if not perms or perms["status"] != "active" or not perms["screen_share_allowed"]:
                     continue
                 if role == "student":
                     if mtype == "screen_config":
@@ -147,12 +173,12 @@ async def session_websocket(websocket: WebSocket, session_id: str):
 
             # Remote mouse/keyboard/clipboard input (STRICTLY server-enforced consent!)
             if mtype == "input_event":
-                cur = _refresh_session(db, session_id)
+                perms = _get_cached_perms(db, room, session_id)
                 if (
-                    not cur
-                    or cur.status != "active"
-                    or not cur.remote_control_allowed
-                    or cur.control_paused
+                    not perms
+                    or perms["status"] != "active"
+                    or not perms["remote_control_allowed"]
+                    or perms["control_paused"]
                 ):
                     await websocket.send_json(
                         {
