@@ -1,34 +1,31 @@
 {
-    "version":  "1.0.0",
-    "release_date":  "2026-12-25",
-    "windows_compatibility":  "Windows 10 / Windows 11 (64-bit)",
-    "signed":  false,
-    "signing_notice":  "Unsigned community build. Windows SmartScreen may show \u0027Windows protected your PC\u0027 Ã¢â‚¬â€ verify SHA-256 checksum below, then click \u0027More info\u0027 -\u003e \u0027Run anyway\u0027.",
-    "release_notes":  [
-                          "Built-in automatic in-app updater (checks HTTPS manifest, verifies SHA-256, replaces EXE and restarts automatically).",
-                          "Pre-configured to connect directly to the live Railway cloud backend out of the box.",
-                          "Full frosted Glassmorphism UI across both Teacher Studio and Student Studio.",
-                          "Remote-device Home dashboard with real saved devices, groups, filters, and Add Remote Device card.",
-                          "Unified Profile IDs (TCH-XXXX-XXXX / STU-XXXX-XXXX) shown in sidebar \u0026 Settings and emailed automatically on registration.",
-                          "Split-pane clean Chat with contacts sidebar, Profile ID lookup, file attachments, images, code snippets, and emoji picker.",
-                          "Consent-gated student folder browsing via unique Student Code, plus live screen sharing, annotations, whiteboard, 8-language code editor, and SHA-256 file transfer."
-                      ],
-    "downloads":  {
-                      "teacher":  {
-                                      "filename":  "TeacherStudio.exe",
-                                      "url":  "https://github.com/manjunadha12/sharing/releases/download/v1.0.0/TeacherStudio.exe",
-                                      "local_path":  "dist/TeacherStudio.exe",
-                                      "size_bytes":  76700476,
-                                      "size_mb":  73.15,
-                                      "sha256":  "ba5d8e697dc111d038d1fab78a617f1b91e410320d0df1c571ff618761fc400a"
-                                  },
-                      "student":  {
-                                      "filename":  "StudentStudio.exe",
-                                      "url":  "https://github.com/manjunadha12/sharing/releases/download/v1.0.0/StudentStudio.exe",
-                                      "local_path":  "dist/StudentStudio.exe",
-                                      "size_bytes":  76705935,
-                                      "size_mb":  73.15,
-                                      "sha256":  "38a1371de47f82b778dd98931d3448bb51a50860215ed97b331dbb46909bc1bc"
-                                  }
-                  }
+  "version": "1.0.1",
+  "release_date": "2026-12-25",
+  "windows_compatibility": "Windows 10 / Windows 11 (64-bit)",
+  "signed": false,
+  "signing_notice": "Unsigned community build. Windows SmartScreen may show 'Windows protected your PC' — verify SHA-256 checksum below, then click 'More info' -> 'Run anyway'.",
+  "release_notes": [
+    "Auto-migrates any stale http://127.0.0.1:8000 / localhost server URL saved by older builds directly to the live cloud server.",
+    "Hides backend server URL and Connection settings from end-user UI.",
+    "Built-in automatic in-app updater (HTTPS + SHA-256 verification + one-click Update & Restart).",
+    "Full frosted Glassmorphism UI, Profile IDs, split-pane Chat, consent-gated Student Folders, Whiteboard, 8-language Code Editor, and SHA-256 File Transfer."
+  ],
+  "downloads": {
+    "teacher": {
+      "filename": "TeacherStudio.exe",
+      "url": "https://github.com/manjunadha12/sharing/releases/download/v1.0.1/TeacherStudio.exe",
+      "local_path": "dist/TeacherStudio.exe",
+      "size_bytes": 76703647,
+      "size_mb": 73.15,
+      "sha256": "6085fa0d01009530a134cb1f817df43f2002ebba5e628f8e10bf079b7c714ab8"
+    },
+    "student": {
+      "filename": "StudentStudio.exe",
+      "url": "https://github.com/manjunadha12/sharing/releases/download/v1.0.1/StudentStudio.exe",
+      "local_path": "dist/StudentStudio.exe",
+      "size_bytes": 76706728,
+      "size_mb": 73.15,
+      "sha256": "3f91c6bf98236e49c15a7488fc5d8307d726c1a48a2659adbbecf5ea4c9e7bbd"
+    }
+  }
 }
