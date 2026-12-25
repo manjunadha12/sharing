@@ -8,6 +8,7 @@ voice & chat, session history, To-Do list, and Folders Vault.
 from __future__ import annotations
 
 import logging
+import os
 from typing import Optional
 
 from PySide6.QtCore import QRectF, QSize, Qt, QTimer
@@ -40,6 +41,7 @@ from shared.config import SettingsStore, generate_local_profile_id, http_to_ws_u
 from shared.constants import APP_VERSION, TEACHER_APP_NAME
 from shared.icons import INDIGO, make_brand_badge, make_icon
 from shared.theme import THEME_NAMES, build_stylesheet, paint_glass_backdrop
+from shared.updater import UpdatesSettingsPanel
 from shared.widgets.auth_dialog import ModernAuthScreen
 from shared.widgets.code_editor import CodeEditorWidget
 from shared.widgets.device_home_panel import DeviceHomePanel
@@ -137,6 +139,9 @@ class TeacherMainWindow(QMainWindow):
         self._poll_timer.setInterval(4000)
         self._poll_timer.timeout.connect(self._poll_session_status)
         self._poll_timer.start()
+
+        if self.settings_store.settings.auto_check_updates and os.environ.get("QT_QPA_PLATFORM") != "offscreen":
+            QTimer.singleShot(3500, lambda: self.updates_panel.run_check(manual=False))
 
     def _build_dashboard_ui(self, container: QWidget) -> None:
         outer = QHBoxLayout(container)
@@ -579,7 +584,7 @@ class TeacherMainWindow(QMainWindow):
         nl = QVBoxLayout(nav_card)
         nl.setContentsMargins(10, 10, 10, 10)
         self.settings_list = QListWidget()
-        self.settings_list.addItems(["Account", "Connection", "Downloads", "Appearance", "Privacy"])
+        self.settings_list.addItems(["Account", "Connection", "Downloads", "Appearance", "Privacy", "Updates"])
         nl.addWidget(self.settings_list, 1)
         row.addWidget(nav_card)
 
@@ -679,6 +684,13 @@ class TeacherMainWindow(QMainWindow):
         ))
         pl.addStretch()
         stack.addWidget(s_priv)
+
+        # Updates
+        self.updates_panel = UpdatesSettingsPanel(
+            role="teacher",
+            auto_check_enabled=self.settings_store.settings.auto_check_updates,
+        )
+        stack.addWidget(self.updates_panel)
 
         self.settings_list.currentRowChanged.connect(stack.setCurrentIndex)
         self.settings_list.setCurrentRow(0)
@@ -947,6 +959,7 @@ class TeacherMainWindow(QMainWindow):
         self.settings_store.settings.theme = self.theme_box.currentText()
         self.settings_store.settings.download_dir = self.download_in.text().strip()
         self.settings_store.settings.auto_save_notes = self.autosave_cb.isChecked()
+        self.settings_store.settings.auto_check_updates = self.updates_panel.auto_check_cb.isChecked()
         self.settings_store.save()
         self.api.set_server_url(url)
         self.auth_screen.server_in.setText(url)

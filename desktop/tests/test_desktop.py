@@ -141,5 +141,81 @@ def test_qt_widgets_and_windows_instantiate():
     assert sw.menu_btn.isHidden() is False
     sw._toggle_sidebar()
     assert sw.sidebar.isHidden() is False
+    assert tw.updates_panel is not None
+    assert sw.updates_panel is not None
     sw.close()
     app.processEvents()
+
+
+def test_updater_version_and_checksum_and_manifest(tmp_path, monkeypatch):
+    import hashlib
+    from pathlib import Path
+    from shared import updater
+
+    assert updater.parse_version("v1.2.10") == (1, 2, 10)
+    assert updater.is_newer_version("1.0.1", "1.0.0") is True
+    assert updater.is_newer_version("1.0.10", "1.0.2") is True
+    assert updater.is_newer_version("1.0.0", "1.0.0") is False
+    assert updater.is_newer_version("0.9.9", "1.0.0") is False
+
+    sample = tmp_path / "app.exe"
+    sample.write_bytes(b"MZ-test-binary")
+    real_sha = hashlib.sha256(b"MZ-test-binary").hexdigest()
+    assert updater.verify_sha256(sample, real_sha) is True
+    assert updater.verify_sha256(sample, "0" * 64) is False
+    assert updater.verify_sha256(sample, "PENDING_BUILD") is False
+
+    class _FakeResp:
+        def __init__(self, payload):
+            self._payload = payload
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return self._payload
+
+    class _FakeClient:
+        def __init__(self, payload):
+            self._payload = payload
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def get(self, *a, **kw):
+            return _FakeResp(self._payload)
+
+    manifest = {
+        "version": "1.1.0",
+        "release_date": "2026-12-25",
+        "release_notes": ["Auto-update support"],
+        "downloads": {
+            "teacher": {
+                "filename": "TeacherStudio.exe",
+                "url": "https://github.com/manjunadha12/sharing/releases/download/v1.1.0/TeacherStudio.exe",
+                "size_bytes": 1024,
+                "size_mb": 0.01,
+                "sha256": real_sha,
+            },
+            "student": {
+                "filename": "StudentStudio.exe",
+                "url": "http://insecure.example.com/StudentStudio.exe",
+                "sha256": real_sha,
+            },
+        },
+    }
+    monkeypatch.setattr(updater.httpx, "Client", lambda **kw: _FakeClient(manifest))
+
+    t_info = updater.check_for_update("teacher", current_version="1.0.0")
+    assert t_info is not None
+    assert t_info.version == "1.1.0"
+    assert t_info.filename == "TeacherStudio.exe"
+    assert updater.check_for_update("teacher", current_version="1.1.0") is None
+    # Non-HTTPS URL MUST be rejected
+    assert updater.check_for_update("student", current_version="1.0.0") is None
+
+    script = updater.build_apply_script_content(Path(r"C:\App\TeacherStudio.exe"), sample, 12345)
+    assert "move /Y" in script and "12345" in script and r"C:\App\TeacherStudio.exe" in script

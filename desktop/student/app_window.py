@@ -8,9 +8,10 @@ code demos, file transfer, voice/chat, To-Do list, and My Folders.
 from __future__ import annotations
 
 import logging
+import os
 from typing import Optional
 
-from PySide6.QtCore import QRectF, QSize, Qt
+from PySide6.QtCore import QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import (
     QApplication,
@@ -38,6 +39,7 @@ from shared.icons import INDIGO, make_brand_badge, make_icon
 from shared.input_control import RemoteInputController
 from shared.screen_capture import ScreenStreamer, list_monitors
 from shared.theme import THEME_NAMES, build_stylesheet, paint_glass_backdrop
+from shared.updater import UpdatesSettingsPanel
 from shared.widgets.auth_dialog import ModernAuthScreen
 from shared.widgets.code_editor import CodeEditorWidget
 from shared.widgets.consent_dialog import ConsentApprovalDialog
@@ -165,6 +167,9 @@ class StudentMainWindow(QMainWindow):
 
         self._connect_signals()
         self._apply_theme(self.settings_store.settings.theme)
+
+        if self.settings_store.settings.auto_check_updates and os.environ.get("QT_QPA_PLATFORM") != "offscreen":
+            QTimer.singleShot(3500, lambda: self.updates_panel.run_check(manual=False))
 
     def _is_remote_control_permitted(self) -> bool:
         s = self.current_session
@@ -552,7 +557,7 @@ class StudentMainWindow(QMainWindow):
         nl = QVBoxLayout(nav_card)
         nl.setContentsMargins(10, 10, 10, 10)
         slist = QListWidget()
-        slist.addItems(["Account", "Connection", "Downloads", "Appearance", "Privacy"])
+        slist.addItems(["Account", "Connection", "Downloads", "Appearance", "Privacy", "Updates"])
         nl.addWidget(slist, 1)
         row.addWidget(nav_card)
 
@@ -637,6 +642,12 @@ class StudentMainWindow(QMainWindow):
         pl.addWidget(rev_btn, 0, Qt.AlignmentFlag.AlignLeft)
         pl.addStretch()
         stack.addWidget(s_priv)
+
+        self.updates_panel = UpdatesSettingsPanel(
+            role="student",
+            auto_check_enabled=self.settings_store.settings.auto_check_updates,
+        )
+        stack.addWidget(self.updates_panel)
 
         slist.currentRowChanged.connect(stack.setCurrentIndex)
         slist.setCurrentRow(0)
@@ -1026,6 +1037,7 @@ class StudentMainWindow(QMainWindow):
         self.settings_store.settings.server_url = url
         self.settings_store.settings.theme = self.theme_box.currentText()
         self.settings_store.settings.download_dir = self.download_in.text().strip()
+        self.settings_store.settings.auto_check_updates = self.updates_panel.auto_check_cb.isChecked()
         self.settings_store.save()
         self.api.set_server_url(url)
         self.auth_screen.server_in.setText(url)

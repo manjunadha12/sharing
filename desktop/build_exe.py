@@ -19,7 +19,8 @@ DIST_DIR = ROOT / "dist"
 BUILD_DIR = ROOT / "build"
 RELEASES_JSON = ROOT / "website" / "public" / "releases.json"
 
-VERSION = "1.0.0"
+sys.path.insert(0, str(DESKTOP_DIR))
+from shared.constants import APP_VERSION as VERSION
 
 
 def sha256_file(path: Path) -> str:

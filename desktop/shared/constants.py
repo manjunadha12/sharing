@@ -9,6 +9,8 @@ APP_VERSION = "1.0.0"
 
 DEFAULT_SERVER_URL = "https://remote-coding-teaching-studio-api-production.up.railway.app"
 DEFAULT_WS_URL = "wss://remote-coding-teaching-studio-api-production.up.railway.app"
+DEFAULT_UPDATE_MANIFEST_URL = "https://remote-coding-studio.web.app/releases.json"
+DEFAULT_RELEASES_PAGE_URL = "https://remote-coding-studio.web.app"
 
 ANNOTATION_COLORS = [
     ("#EF4444", "Red"),

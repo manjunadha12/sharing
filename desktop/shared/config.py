@@ -83,6 +83,7 @@ class AppSettings:
     student_folder_code: str = ""
     profile_id: str = ""
     folder_share_enabled: bool = False
+    auto_check_updates: bool = True
 
     def resolved_download_dir(self) -> Path:
         if self.download_dir:
