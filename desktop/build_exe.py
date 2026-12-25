@@ -125,10 +125,12 @@ def main() -> None:
         "signed": False,
         "signing_notice": "Unsigned community build. Windows SmartScreen may show 'Windows protected your PC' — verify SHA-256 checksum below, then click 'More info' -> 'Run anyway'.",
         "release_notes": [
-            "Initial production release of Remote Coding Teaching Studio v1.0.0.",
-            "TeacherStudio.exe: 10-section dashboard, remote screen & control, digital pen annotations over VS Code, rich-text Notepad (Private & Shared), zoomable Whiteboard, 8-language Code Editor, chunked SHA-256 File Transfer, Live Voice & Chat, Session History.",
-            "StudentStudio.exe: Explicit consent approval dialog, separate Screen View vs Remote Control permissions, always-visible safety banner & floating indicator, pause/stop/disconnect anytime.",
-            "FastAPI cloud signalling & TURN-ready WebRTC relay architecture.",
+            "Full frosted Glassmorphism UI across both Teacher Studio and Student Studio.",
+            "Remote-device Home dashboard with real saved devices, groups, filters, and Add Remote Device card.",
+            "Pre-configured to connect directly to the live cloud server out of the box.",
+            "Unified Profile IDs (TCH-XXXX-XXXX / STU-XXXX-XXXX) shown in sidebar & Settings and emailed automatically on registration.",
+            "Split-pane clean Chat with contacts sidebar, Profile ID lookup, file attachments, images, code snippets, and emoji picker.",
+            "Consent-gated student folder browsing via unique Student Code, plus live screen sharing, annotations, whiteboard, 8-language code editor, and SHA-256 file transfer.",
         ],
         "downloads": {
             "teacher": {

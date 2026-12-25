@@ -267,7 +267,7 @@ class ModernAuthScreen(QWidget):
         srv_row = QHBoxLayout()
         srv_row.addWidget(_make_label("Server:", "muted"))
         self.server_in = QLineEdit(self.settings_store.settings.server_url)
-        self.server_in.setPlaceholderText("http://127.0.0.1:8000")
+        self.server_in.setPlaceholderText("https://remote-coding-teaching-studio-api-production.up.railway.app")
         save_srv = QPushButton("Set")
         save_srv.clicked.connect(self._save_server)
         srv_row.addWidget(self.server_in, 1)
