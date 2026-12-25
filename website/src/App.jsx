@@ -36,9 +36,11 @@ const FAQS = [
 
 function DownloadCard({ role, title, subtitle, info, accentClass }) {
   const [copied, setCopied] = useState(false);
+  const [downloading, setDownloading] = useState(false);
   const sha = info?.sha256 || 'PENDING_BUILD';
   const hasRealUrl = info?.url && !info.url.includes('YOUR_GITHUB_USER');
   const sizeLabel = info?.size_mb > 0 ? `${info.size_mb} MB` : 'Built locally';
+  const filename = info?.filename || `${role}.exe`;
 
   const copySha = () => {
     if (!navigator.clipboard) return;
@@ -66,17 +68,19 @@ function DownloadCard({ role, title, subtitle, info, accentClass }) {
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 14 }}>
         <a
           className={`btn ${accentClass}`}
-          href={info?.url || '#'}
-          target="_blank"
-          rel="noreferrer"
+          href={hasRealUrl ? info.url : '#'}
+          download={hasRealUrl ? filename : undefined}
           onClick={(e) => {
             if (!hasRealUrl) {
               e.preventDefault();
-              alert('Upload dist/*.exe to GitHub Releases and replace YOUR_GITHUB_USER in website/public/releases.json to enable direct public download links.');
+              alert('Release file URL is not configured yet in website/public/releases.json.');
+              return;
             }
+            setDownloading(true);
+            setTimeout(() => setDownloading(false), 3000);
           }}
         >
-          ⬇ Download {info?.filename || 'EXE'}
+          {downloading ? `✓ Downloading ${filename}…` : `⬇ Download ${filename}`}
         </a>
         <button className="btn" onClick={copySha}>{copied ? '✓ Copied!' : 'Copy SHA-256'}</button>
       </div>
@@ -155,9 +159,9 @@ export default function App() {
                 organize lesson prep inside custom Folders &amp; To-Do lists, and share notes, whiteboard, code, files, and voice in real time.
               </p>
               <div className="hero-actions">
-                <button className="btn btn-primary" onClick={() => setPage('download')}>⬇ Download Teacher EXE</button>
-                <button className="btn btn-green" onClick={() => setPage('download')}>⬇ Download Student EXE</button>
-                <button className="btn" onClick={() => setPage('howto')}>See How It Works →</button>
+                <a className="btn btn-primary" href={teacherInfo?.url || 'https://github.com/manjunadha12/sharing/releases/download/v1.0.0/TeacherStudio.exe'} download="TeacherStudio.exe">⬇ Download TeacherStudio.exe</a>
+                <a className="btn btn-green" href={studentInfo?.url || 'https://github.com/manjunadha12/sharing/releases/download/v1.0.0/StudentStudio.exe'} download="StudentStudio.exe">⬇ Download StudentStudio.exe</a>
+                <button className="btn" onClick={() => setPage('download')}>Checksums &amp; Details →</button>
               </div>
 
               <div className="showcase">
