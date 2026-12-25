@@ -264,7 +264,9 @@ class ModernAuthScreen(QWidget):
         bottom_row.addStretch()
         cl.addLayout(bottom_row)
 
-        srv_row = QHBoxLayout()
+        srv_widget = QWidget()
+        srv_row = QHBoxLayout(srv_widget)
+        srv_row.setContentsMargins(0, 0, 0, 0)
         srv_row.addWidget(_make_label("Server:", "muted"))
         self.server_in = QLineEdit(self.settings_store.settings.server_url)
         self.server_in.setPlaceholderText("https://remote-coding-teaching-studio-api-production.up.railway.app")
@@ -272,7 +274,8 @@ class ModernAuthScreen(QWidget):
         save_srv.clicked.connect(self._save_server)
         srv_row.addWidget(self.server_in, 1)
         srv_row.addWidget(save_srv)
-        cl.addLayout(srv_row)
+        srv_widget.setVisible(False)
+        cl.addWidget(srv_widget)
 
         self.status_lbl = _make_label("", "muted", wrap=True)
         cl.addWidget(self.status_lbl)
@@ -288,7 +291,6 @@ class ModernAuthScreen(QWidget):
         self.settings_store.save()
         self.api.set_server_url(url)
         self.server_url_changed.emit(url)
-        self.status_lbl.setText(f"Server set to {url}")
 
     def _do_send_otp(self) -> None:
         self._save_server()

@@ -3,7 +3,7 @@
     "release_date":  "2026-12-25",
     "windows_compatibility":  "Windows 10 / Windows 11 (64-bit)",
     "signed":  false,
-    "signing_notice":  "Unsigned community build. Windows SmartScreen may show \u0027Windows protected your PC\u0027 â€” verify SHA-256 checksum below, then click \u0027More info\u0027 -\u003e \u0027Run anyway\u0027.",
+    "signing_notice":  "Unsigned community build. Windows SmartScreen may show \u0027Windows protected your PC\u0027 Ã¢â‚¬â€ verify SHA-256 checksum below, then click \u0027More info\u0027 -\u003e \u0027Run anyway\u0027.",
     "release_notes":  [
                           "Built-in automatic in-app updater (checks HTTPS manifest, verifies SHA-256, replaces EXE and restarts automatically).",
                           "Pre-configured to connect directly to the live Railway cloud backend out of the box.",
@@ -18,17 +18,17 @@
                                       "filename":  "TeacherStudio.exe",
                                       "url":  "https://github.com/manjunadha12/sharing/releases/download/v1.0.0/TeacherStudio.exe",
                                       "local_path":  "dist/TeacherStudio.exe",
-                                      "size_bytes":  76703713,
+                                      "size_bytes":  76700476,
                                       "size_mb":  73.15,
-                                      "sha256":  "0b35bbaf3164952f5b331f216eb15bb9a33bf7a1beb79a7b33a9b6767a3b83d9"
+                                      "sha256":  "ba5d8e697dc111d038d1fab78a617f1b91e410320d0df1c571ff618761fc400a"
                                   },
                       "student":  {
                                       "filename":  "StudentStudio.exe",
                                       "url":  "https://github.com/manjunadha12/sharing/releases/download/v1.0.0/StudentStudio.exe",
                                       "local_path":  "dist/StudentStudio.exe",
-                                      "size_bytes":  76705398,
+                                      "size_bytes":  76705935,
                                       "size_mb":  73.15,
-                                      "sha256":  "fe4e5f16b8793157a0d9b2fc1b078828144a7defe49f626a4096ef1e6c29ab88"
+                                      "sha256":  "38a1371de47f82b778dd98931d3448bb51a50860215ed97b331dbb46909bc1bc"
                                   }
                   }
 }

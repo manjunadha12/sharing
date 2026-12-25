@@ -547,7 +547,7 @@ class StudentMainWindow(QMainWindow):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(14)
         lay.addWidget(_lbl("Settings", "title"))
-        lay.addWidget(_lbl("Configure your connection, downloads, theme, and privacy preferences.", "subhead"))
+        lay.addWidget(_lbl("Configure your account, downloads, appearance, privacy, and updates.", "subhead"))
 
         row = QHBoxLayout()
         row.setSpacing(16)
@@ -557,7 +557,7 @@ class StudentMainWindow(QMainWindow):
         nl = QVBoxLayout(nav_card)
         nl.setContentsMargins(10, 10, 10, 10)
         slist = QListWidget()
-        slist.addItems(["Account", "Connection", "Downloads", "Appearance", "Privacy", "Updates"])
+        slist.addItems(["Account", "Downloads", "Appearance", "Privacy", "Updates"])
         nl.addWidget(slist, 1)
         row.addWidget(nav_card)
 
@@ -592,18 +592,9 @@ class StudentMainWindow(QMainWindow):
         al.addStretch()
         stack.addWidget(s_acc)
 
-        s_conn = QWidget()
-        cl = QVBoxLayout(s_conn)
-        cl.addWidget(_lbl("Connection", "section"))
-        cl.addWidget(_divider())
-        cl.addWidget(_lbl("Backend server URL", "strong"))
+        # Connection settings hidden from end-user UI (managed via DEFAULT_SERVER_URL / STUDIO_SERVER_URL)
         self.server_url_in = QLineEdit(self.settings_store.settings.server_url)
-        cl.addWidget(self.server_url_in)
-        tb = QPushButton("Test server connection")
-        tb.clicked.connect(self._test_server)
-        cl.addWidget(tb, 0, Qt.AlignmentFlag.AlignLeft)
-        cl.addStretch()
-        stack.addWidget(s_conn)
+        self.server_url_in.setVisible(False)
 
         s_dl = QWidget()
         dll = QVBoxLayout(s_dl)
