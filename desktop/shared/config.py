@@ -110,6 +110,17 @@ class SettingsStore:
                 cfg = AppSettings(**valid)
                 if env_server:
                     cfg.server_url = env_server
+                elif (
+                    not cfg.server_url.strip()
+                    or cfg.server_url.strip().startswith("http://127.0.0.1")
+                    or cfg.server_url.strip().startswith("http://localhost")
+                ):
+                    # Auto-migrate stale localhost URL left behind by earlier builds
+                    cfg.server_url = DEFAULT_SERVER_URL
+                    try:
+                        self.path.write_text(json.dumps(asdict(cfg), indent=2), encoding="utf-8")
+                    except Exception:
+                        pass
                 return cfg
             except Exception:
                 pass

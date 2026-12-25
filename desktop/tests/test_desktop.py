@@ -219,3 +219,25 @@ def test_updater_version_and_checksum_and_manifest(tmp_path, monkeypatch):
 
     script = updater.build_apply_script_content(Path(r"C:\App\TeacherStudio.exe"), sample, 12345)
     assert "move /Y" in script and "12345" in script and r"C:\App\TeacherStudio.exe" in script
+
+
+def test_settings_auto_migrates_stale_localhost(tmp_path, monkeypatch):
+    import json
+    from shared import config
+    from shared.constants import DEFAULT_SERVER_URL
+
+    monkeypatch.delenv("STUDIO_SERVER_URL", raising=False)
+    monkeypatch.setattr(config, "get_app_data_dir", lambda app_slug="RemoteCodingStudio": tmp_path)
+
+    cfg_file = tmp_path / "student_settings.json"
+    cfg_file.write_text(json.dumps({"server_url": "http://127.0.0.1:8000", "theme": "glass"}), encoding="utf-8")
+
+    store = config.SettingsStore("student_settings.json")
+    assert store.settings.server_url == DEFAULT_SERVER_URL
+    reloaded = json.loads(cfg_file.read_text(encoding="utf-8"))
+    assert reloaded["server_url"] == DEFAULT_SERVER_URL
+
+    # Explicit STUDIO_SERVER_URL env override still works for local development
+    monkeypatch.setenv("STUDIO_SERVER_URL", "http://127.0.0.1:8000")
+    dev_store = config.SettingsStore("student_settings.json")
+    assert dev_store.settings.server_url == "http://127.0.0.1:8000"
