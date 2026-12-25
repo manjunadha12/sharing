@@ -1,31 +1,32 @@
 {
-  "version": "1.0.1",
+  "version": "1.0.2",
   "release_date": "2026-12-25",
   "windows_compatibility": "Windows 10 / Windows 11 (64-bit)",
   "signed": false,
   "signing_notice": "Unsigned community build. Windows SmartScreen may show 'Windows protected your PC' — verify SHA-256 checksum below, then click 'More info' -> 'Run anyway'.",
   "release_notes": [
-    "Auto-migrates any stale http://127.0.0.1:8000 / localhost server URL saved by older builds directly to the live cloud server.",
-    "Hides backend server URL and Connection settings from end-user UI.",
-    "Built-in automatic in-app updater (HTTPS + SHA-256 verification + one-click Update & Restart).",
-    "Full frosted Glassmorphism UI, Profile IDs, split-pane Chat, consent-gated Student Folders, Whiteboard, 8-language Code Editor, and SHA-256 File Transfer."
+    "True edge-to-edge Fullscreen Viewer (F11 / Esc) with floating toolbar and Fit/Fill toggle.",
+    "Major speed & responsiveness fixes: persistent screen capture handle, zero recursive repaint freezes, throttled mouse moves, latest-frame-wins streaming, and thread-safe student self-preview.",
+    "Live student laptop preview thumbnails saved automatically to the Home dashboard cards.",
+    "Trusted Teacher mode (explicit opt-in remembered consent — auto-approves future sessions while keeping the red active banner visible and 1-click revoke in Settings).",
+    "Email OTP upgraded with Resend HTTPS API support (for Railway) + fast SMTP SSL 465 fallback."
   ],
   "downloads": {
     "teacher": {
       "filename": "TeacherStudio.exe",
-      "url": "https://github.com/manjunadha12/sharing/releases/download/v1.0.1/TeacherStudio.exe",
+      "url": "https://github.com/manjunadha12/sharing/releases/download/v1.0.2/TeacherStudio.exe",
       "local_path": "dist/TeacherStudio.exe",
-      "size_bytes": 76703647,
+      "size_bytes": 76708567,
       "size_mb": 73.15,
-      "sha256": "6085fa0d01009530a134cb1f817df43f2002ebba5e628f8e10bf079b7c714ab8"
+      "sha256": "31898724bacc7ec7b97065ab70fae447b265d9fe8d23c5f37af144762b03afa5"
     },
     "student": {
       "filename": "StudentStudio.exe",
-      "url": "https://github.com/manjunadha12/sharing/releases/download/v1.0.1/StudentStudio.exe",
+      "url": "https://github.com/manjunadha12/sharing/releases/download/v1.0.2/StudentStudio.exe",
       "local_path": "dist/StudentStudio.exe",
-      "size_bytes": 76706728,
-      "size_mb": 73.15,
-      "sha256": "3f91c6bf98236e49c15a7488fc5d8307d726c1a48a2659adbbecf5ea4c9e7bbd"
+      "size_bytes": 76711845,
+      "size_mb": 73.16,
+      "sha256": "aaa092ffaf3848adee1fc6889c6dfe45f53d4ddcbd73c10135ba81cf9ecd5299"
     }
   }
 }
